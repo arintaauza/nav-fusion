@@ -1,0 +1,42 @@
+# Rust
+/target/
+# Library crates don't commit Cargo.lock (applications do)
+Cargo.lock
+
+# C++ build
+cpp/build/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.so
+*.pyd
+.venv/
+.env/
+env/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+*.ipynb_checkpoints/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Compiled extensions (built locally — not committed)
+python/nav_fusion_cpp*.so
+python/nav_fusion_rs*.so
+python/nav_fusion/*.so
+
+# Criterion benchmark output
+target/criterion/
+
+# Jupyter executed outputs (run demo.ipynb locally; don't commit cell outputs)
+# demo.ipynb is committed without outputs — keep it clean

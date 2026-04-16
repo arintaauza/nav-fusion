@@ -1,0 +1,43 @@
+[build-system]
+requires = ["maturin>=1.0,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "nav-fusion"
+version = "0.1.0"
+description = "Sensor fusion for inertial navigation — C++ coordinate math, Rust EKF, Python analysis"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scipy>=1.10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov",
+    "matplotlib>=3.6",
+    "ruff",
+]
+
+# ── Rust extension (maturin) ──────────────────────────────────────────────────
+# Builds nav_fusion_rs.so from src/ with the 'python' feature enabled.
+[tool.maturin]
+features      = ["python"]
+module-name   = "nav_fusion_rs"
+python-source = "python"
+
+# ── C++ extension (cmake — built separately) ──────────────────────────────────
+# cd cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
+# Then copy build/nav_fusion_cpp.so into python/nav_fusion/ (or install system-wide).
+
+# ── Test & lint ───────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+addopts   = "-v --tb=short"
+
+[tool.ruff]
+line-length    = 100
+target-version = "py39"
+select         = ["E", "F", "W", "I", "N"]

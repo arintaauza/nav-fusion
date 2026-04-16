@@ -1,0 +1,170 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONPATH: python
+
+jobs:
+  # ── Rust: unit + integration tests ────────────────────────────────────────
+  rust:
+    name: Rust tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Unit + integration tests
+        run: cargo test --release
+
+      - name: Benchmarks (compile only)
+        run: cargo bench --no-run
+
+  # ── C++: build pybind11 extension ─────────────────────────────────────────
+  cpp:
+    name: C++ build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libeigen3-dev cmake python3-dev python3-pip
+
+      - name: Install pybind11
+        run: pip3 install pybind11
+
+      - name: Configure
+        run: |
+          cmake -S cpp -B cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH=$(python3 -m pybind11 --cmakedir)
+
+      - name: Build
+        run: cmake --build cpp/build -- -j$(nproc)
+
+  # ── Python: tests (needs both extensions) ─────────────────────────────────
+  python:
+    name: Python tests
+    runs-on: ubuntu-latest
+    needs: [rust, cpp]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libeigen3-dev cmake
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-py-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-py-
+
+      - name: Create virtualenv and install Python deps
+        run: |
+          python -m venv .venv
+          source .venv/bin/activate
+          pip install maturin pybind11 pytest numpy pandas scipy matplotlib
+
+      - name: Build Rust extension (maturin develop)
+        run: |
+          source .venv/bin/activate
+          maturin develop --features python
+
+      - name: Build C++ extension
+        run: |
+          source .venv/bin/activate
+          cmake -S cpp -B cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH=$(python -m pybind11 --cmakedir)
+          cmake --build cpp/build -- -j$(nproc)
+          cp cpp/build/nav_fusion_cpp*.so python/
+
+      - name: Run pytest
+        run: |
+          source .venv/bin/activate
+          pytest python/tests/ -v --tb=short
+
+  # ── Notebook smoke-test ────────────────────────────────────────────────────
+  notebook:
+    name: Demo notebook
+    runs-on: ubuntu-latest
+    needs: [python]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libeigen3-dev cmake
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-nb-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-nb-
+
+      - name: Build all extensions
+        run: |
+          python -m venv .venv
+          source .venv/bin/activate
+          pip install maturin pybind11 numpy pandas scipy matplotlib jupyter nbconvert
+          maturin develop --features python
+          cmake -S cpp -B cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH=$(python -m pybind11 --cmakedir)
+          cmake --build cpp/build -- -j$(nproc)
+          cp cpp/build/nav_fusion_cpp*.so python/
+
+      - name: Execute demo notebook
+        run: |
+          source .venv/bin/activate
+          jupyter nbconvert --to notebook --execute demo.ipynb \
+            --output /tmp/demo_executed.ipynb \
+            --ExecutePreprocessor.timeout=300
